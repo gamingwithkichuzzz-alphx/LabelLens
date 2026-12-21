@@ -1,5 +1,6 @@
-streamlit>=1.40
-pandas
-Pillow>=10.1
+flask>=3.0
 numpy
 opencv-python-headless>=4.8
+pytesseract>=0.3.10
+# Optional: a pip-only OCR fallback if you cannot install Tesseract
+# rapidocr-onnxruntime
