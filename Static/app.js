@@ -198,7 +198,7 @@ V.dash = () => {
 V.add = () => {
   const v = (editId && S.products.find(p => p.id == editId)) || {}, f = (id, label, val, type = 'text', extra = '') => `<label>${label}<input id="${id}" type="${type}" value="${esc(val ?? '')}" ${extra}></label>`;
   return `<div class="split"><div>
-  <div class="card"><h3>1. Scan or type the barcode</h3><div class="tb"><input id="f_bc" placeholder="Barcode number" value="${esc(v.bc || '')}" onchange="lookupBc()"><button class="btn s" type="button" onclick="scanBc()">📷 Scan</button></div><div id="found" class="mut">Type or scan a known barcode to fill details automatically.</div></div>
+  <div class="card"><h3>1. Scan or type the barcode</h3><div class="tb"><input id="f_bc" placeholder="Barcode number" value="${esc(v.bc || '')}" onchange="lookupBc()"><button class="btn s" type="button" onclick="scanBc()">📷 Scan</button><label class="btn s" style="margin:0;display:inline-block;cursor:pointer">🖼 From photo<input type="file" accept="image/*" hidden onchange="scanPhoto(this)"></label></div><div id="found" class="mut">Type or scan a known barcode to fill details automatically.</div></div>
   <div class="card"><h3>2. Read the expiry from the label (OCR)</h3>
    <label>Photo of the label<input id="lbl_file" type="file" accept="image/*" capture="environment"></label>
    <button class="btn" type="button" onclick="readImg()">🔍 Read photo</button>
@@ -221,20 +221,40 @@ function lookupBc() {
   if (!editId) { set('f_name', m.name); $('f_cat').value = m.cat; set('f_buy', m.buy); set('f_sell', m.sell); set('f_min', m.min); set('f_sup', m.sup); set('f_ph', m.ph); }
   $('found').innerHTML = `<b>${esc(m.name)}</b> is already stocked: ${m.qty} units, expires ${esc(m.exp)} ${badge(m)}`;
 }
+let zxingLoading = null;
+function loadZXing() {
+  if (window.ZXing) return Promise.resolve();
+  if (!zxingLoading) zxingLoading = new Promise((ok, bad) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    sc.onload = ok; sc.onerror = () => { zxingLoading = null; bad(new Error('Could not load the scanner. Check your internet connection.')); };
+    document.head.appendChild(sc);
+  });
+  return zxingLoading;
+}
+function camError(e) {
+  if (e.name === 'NotAllowedError') return 'Camera blocked. Click the camera/lock icon next to the web address, choose Allow, then try again.';
+  if (e.name === 'NotFoundError') return 'No camera found on this device. Use "From photo" or type the barcode.';
+  if (e.name === 'NotReadableError') return 'The camera is being used by another app. Close it and try again.';
+  return 'Scanner problem: ' + (e.message || e.name);
+}
+function gotBarcode(code) { $('f_bc').value = code; lookupBc(); say('Barcode read: ' + code); }
 async function scanBc() {
-  if (!('BarcodeDetector' in window)) return say('This browser cannot scan barcodes. Please type the number (Chrome on Android works).');
+  if (!window.isSecureContext || !navigator.mediaDevices) return say('The camera only works on https:// or http://127.0.0.1. Use "From photo" or type the barcode.');
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}}), det = new BarcodeDetector();
-    let live = true; const stop = () => { live = false; stream.getTracks().forEach(x => x.stop()); };
-    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline></video>', stop);
-    const vid = $('cam'); vid.srcObject = stream;
-    const tick = async () => {
-      if (!live) return;
-      try { const r = await det.detect(vid); if (r.length) { const code = r[0].rawValue; closeM(); $('f_bc').value = code; lookupBc(); return; } } catch (e) { /* keep trying */ }
-      setTimeout(tick, 350);
-    };
-    tick();
-  } catch (e) { say('Camera not available: ' + e.message); }
+    await loadZXing();
+    const reader = new ZXing.BrowserMultiFormatReader();
+    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline muted></video><p class="mut">Hold steady, 15-25 cm away, with good light.</p>', () => reader.reset());
+    await reader.decodeFromConstraints({video: {facingMode: 'environment'}}, 'cam', res => { if (res) { const code = res.getText(); closeM(); gotBarcode(code); } });
+  } catch (e) { closeM(); say(camError(e)); }
+}
+async function scanPhoto(inp) {
+  const f = inp.files[0]; inp.value = ''; if (!f) return;
+  try {
+    await loadZXing();
+    const url = URL.createObjectURL(f), res = await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url);
+    URL.revokeObjectURL(url); gotBarcode(res.getText());
+  } catch (e) { say(e.name === 'NotFoundException' ? 'No barcode found in that photo. Get closer and keep it sharp.' : camError(e)); }
 }
 function showParse(r) {
   const mark = (id, val) => { if (val) { const el = $(id); el.value = val; el.classList.add('hl'); el.oninput = () => el.classList.remove('hl'); } };
