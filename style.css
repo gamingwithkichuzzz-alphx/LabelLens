@@ -27,3 +27,11 @@ table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;colo
 #toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,80px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:10px;transition:.25s;z-index:20}#toast.on{transform:translate(-50%,0)}
 @media(max-width:860px){#auth{grid-template-columns:1fr}.brand{padding:36px 24px}.brand h1{font-size:28px}.box{padding:28px 20px}#app{grid-template-columns:1fr}aside{position:fixed;bottom:0;top:auto;left:0;right:0;height:auto;flex-direction:row;padding:6px;z-index:5}aside .logo,.out{display:none}nav{flex-direction:row;overflow-x:auto}nav a{flex-direction:column;font-size:10px;gap:2px;padding:7px 10px;white-space:nowrap}main{padding:18px 14px 90px}.tiles{grid-template-columns:repeat(2,1fr)}.fg{grid-template-columns:1fr}.who{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* --- added for label reader, status chips, dark-free extras --- */
+textarea{width:100%;min-height:90px;padding:11px 12px;border:1px solid #cbd5d1;border-radius:8px;background:#fff;margin-top:5px;font:inherit}textarea:focus{outline:2px solid var(--ac);outline-offset:1px}
+.hl{background:#fefce8!important;border-color:#eab308!important}
+.res{border-radius:10px;padding:12px 14px;margin-top:12px;font-size:14px}.res.ok{background:var(--gb);color:#14532d}.res.review{background:var(--yb);color:#713f12}.res.not_found{background:var(--rb);color:#7f1d1d}.res ul{margin:6px 0 0 18px;padding:0}
+.chip{padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#dbeafe;color:#1e3a8a}.chip.ordered{background:var(--yb);color:var(--y)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}.btn.sm{text-decoration:none;display:inline-block}.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+ 
+
