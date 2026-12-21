@@ -137,7 +137,7 @@ async function localApi(method, path, b) {
     const r = D.reorders.find(q => q.id === id), nxt = {requested: 'ordered', ordered: 'received'};
     if (!r || nxt[r.status] !== b.status) throw new Error('That status change is not allowed.');
     r.status = b.status; if (b.status === 'received') { const x = D.products.find(q => q.id === r.product_id); if (x) x.qty += r.qty; } log(`Reorder of ${r.n} marked ${b.status}`);
-  } else if (path === '/parse-label' || path === '/ocr') throw new Error('Label reading needs the Flask server. Start it with: python app.py');
+  } else if (path === '/parse-label' || path === '/ocr' || path === '/barcode') throw new Error('Label reading needs the Flask server. Start it with: python app.py');
   else throw new Error('Not available in demo mode.');
   save(); return out;
 }
@@ -198,7 +198,7 @@ V.dash = () => {
 V.add = () => {
   const v = (editId && S.products.find(p => p.id == editId)) || {}, f = (id, label, val, type = 'text', extra = '') => `<label>${label}<input id="${id}" type="${type}" value="${esc(val ?? '')}" ${extra}></label>`;
   return `<div class="split"><div>
-  <div class="card"><h3>1. Scan or type the barcode</h3><div class="tb"><input id="f_bc" placeholder="Barcode number" value="${esc(v.bc || '')}" onchange="lookupBc()"><button class="btn s" type="button" onclick="scanBc()">📷 Scan</button><label class="btn s" style="margin:0;display:inline-block;cursor:pointer">🖼 From photo<input type="file" accept="image/*" hidden onchange="scanPhoto(this)"></label></div><div id="found" class="mut">Type or scan a known barcode to fill details automatically.</div></div>
+  <div class="card"><h3>1. Scan or type the barcode</h3><div class="tb"><input id="f_bc" placeholder="Type, scan with a USB scanner, or use the buttons" value="${esc(v.bc || '')}" onchange="lookupBc()" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupBc();$('f_name').focus();}" inputmode="numeric" autocomplete="off"><button class="btn s" type="button" onclick="scanBc()">📷 Scan</button><label class="btn s" style="margin:0;display:inline-block;cursor:pointer">🖼 From photo<input type="file" accept="image/*" hidden onchange="scanPhoto(this)"></label></div><div id="found" class="mut">Type or scan a known barcode to fill details automatically.</div></div>
   <div class="card"><h3>2. Read the expiry from the label (OCR)</h3>
    <label>Photo of the label<input id="lbl_file" type="file" accept="image/*" capture="environment"></label>
    <button class="btn" type="button" onclick="readImg()">🔍 Read photo</button>
@@ -221,20 +221,20 @@ function lookupBc() {
   if (!editId) { set('f_name', m.name); $('f_cat').value = m.cat; set('f_buy', m.buy); set('f_sell', m.sell); set('f_min', m.min); set('f_sup', m.sup); set('f_ph', m.ph); }
   $('found').innerHTML = `<b>${esc(m.name)}</b> is already stocked: ${m.qty} units, expires ${esc(m.exp)} ${badge(m)}`;
 }
+/* ---------- barcode scanning: works on any browser ----------
+   Order tried: 1) browser's built-in detector (Chrome Android/Mac)  2) bundled ZXing scanner (every browser)
+   3) photo of the barcode (read in the browser, then by the server)  4) type it, or use a USB/Bluetooth scanner */
 let zxingLoading = null;
+function loadScript(src) { return new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => { sc.remove(); bad(new Error('load failed')); }; document.head.appendChild(sc); }); }
 function loadZXing() {
   if (window.ZXing) return Promise.resolve();
-  if (!zxingLoading) zxingLoading = new Promise((ok, bad) => {
-    const sc = document.createElement('script');
-    sc.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
-    sc.onload = ok; sc.onerror = () => { zxingLoading = null; bad(new Error('Could not load the scanner. Check your internet connection.')); };
-    document.head.appendChild(sc);
-  });
+  if (!zxingLoading) zxingLoading = loadScript('zxing.min.js').catch(() => loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'))
+    .catch(() => { zxingLoading = null; throw new Error('Could not load the scanner files.'); });
   return zxingLoading;
 }
 function camError(e) {
-  if (e.name === 'NotAllowedError') return 'Camera blocked. Click the camera/lock icon next to the web address, choose Allow, then try again.';
-  if (e.name === 'NotFoundError') return 'No camera found on this device. Use "From photo" or type the barcode.';
+  if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return 'Camera blocked. Click the lock/camera icon next to the web address, choose Allow, then try again. Or use "From photo".';
+  if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') return 'No usable camera found. Use "From photo" or type the barcode.';
   if (e.name === 'NotReadableError') return 'The camera is being used by another app. Close it and try again.';
   return 'Scanner problem (' + (e.name || 'error') + '): ' + (e.message || '');
 }
@@ -245,25 +245,39 @@ function makeReader() {
   hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
   return new ZXing.BrowserMultiFormatReader(hints, 250);
 }
+async function getStream() {
+  try { return await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}}); }
+  catch (e) { if (e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e; return navigator.mediaDevices.getUserMedia({video: true}); }  // laptop webcam
+}
+async function nativeScan(vid, found, setStop) {  // fast path where the browser has its own barcode detector
+  const detector = new BarcodeDetector({formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code']});
+  const stream = await getStream();
+  let live = true; setStop(() => { live = false; stream.getTracks().forEach(x => x.stop()); });
+  vid.srcObject = stream; await vid.play();
+  const tick = async () => { if (!live) return; try { const r = await detector.detect(vid); if (r.length) { found(r[0].rawValue); return; } } catch (e) { /* keep trying */ } setTimeout(tick, 250); };
+  tick();
+}
 async function scanBc() {
-  if (!window.isSecureContext || !navigator.mediaDevices) return say('The camera only works on https:// or http://127.0.0.1. Use "From photo" or type the barcode.');
-  let reader;
+  if (!window.isSecureContext || !navigator.mediaDevices) return say('Live camera only works on https:// or http://127.0.0.1. Use "From photo" (works everywhere) or type the barcode.');
+  let stop = () => {};
+  const found = code => { closeM(); gotBarcode(code); };
   try {
+    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline muted></video><p class="mut">Hold the barcode flat, about 15-40 cm away, bright light, no glare. If it will not focus, close this and use "From photo".</p>', () => stop());
+    const vid = $('cam');
+    if ('BarcodeDetector' in window) { try { await nativeScan(vid, found, s => { stop = s; }); return; } catch (e) { stop(); if (e.name === 'NotAllowedError') throw e; } }
     await loadZXing();
-    reader = makeReader();
-    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline muted></video><p class="mut">Laptop webcam? Hold the barcode flat, about 25-40 cm away, bright light, no glare. If it will not focus, close this and use "From photo".</p>', () => reader.reset());
-    const done = res => { if (res) { const code = res.getText(); closeM(); gotBarcode(code); } };
+    const reader = makeReader(); stop = () => reader.reset();
+    const done = res => { if (res) found(res.getText()); };
     try { await reader.decodeFromConstraints({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}}, 'cam', done); }
-    catch (e1) { if (e1.name === 'NotAllowedError') throw e1; await reader.decodeFromConstraints({video: true}, 'cam', done); }  // laptop: plain webcam
+    catch (e1) { if (e1.name === 'NotAllowedError') throw e1; await reader.decodeFromConstraints({video: true}, 'cam', done); }
   } catch (e) { closeM(); say(camError(e)); }
 }
-async function scanPhoto(inp) {
+async function scanPhoto(inp) {  // works on every device, no live camera needed
   const f = inp.files[0]; inp.value = ''; if (!f) return;
-  try {
-    await loadZXing();
-    const url = URL.createObjectURL(f), res = await makeReader().decodeFromImageUrl(url);
-    URL.revokeObjectURL(url); gotBarcode(res.getText());
-  } catch (e) { say(e.name === 'NotFoundException' ? 'No barcode found in that photo. Get closer and keep it sharp.' : camError(e)); }
+  say('Reading barcode photo...');
+  try { await loadZXing(); const url = URL.createObjectURL(f); try { return gotBarcode((await makeReader().decodeFromImageUrl(url)).getText()); } finally { URL.revokeObjectURL(url); } } catch (e) { /* try the server next */ }
+  try { const fd = new FormData(); fd.append('image', f); gotBarcode((await api('POST', '/barcode', fd, true)).code); }
+  catch (e) { say(e.message && !/fetch|network/i.test(e.message) ? e.message : 'No barcode found in that photo. Get closer, keep it sharp, or type the number.'); }
 }
 function showParse(r) {
   const mark = (id, val) => { if (val) { const el = $(id); el.value = val; el.classList.add('hl'); el.oninput = () => el.classList.remove('hl'); } };
