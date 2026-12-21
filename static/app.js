@@ -10,7 +10,7 @@ const CATS = ['Dairy', 'Bakery', 'Snacks', 'Beverages', 'Grocery', 'Medicine', '
 const LB = {green: 'Safe', yellow: 'Expiring soon', red: 'Urgent', expired: 'Expired'};
 const HEX = {green: '#22c55e', yellow: '#eab308', red: '#dc2626', expired: '#475569'};
 const KEYS = ['dash', 'add', 'inv', 'alerts', 'disc', 'low', 'staff', 'rep'];
-const ICON = {dash: '📊', add: '➕', inv: '📦', alerts: '⏰', disc: '🏷️', low: '📉', staff: '👥', rep: '📈'};
+const ICON = {dash, add, inv, alerts, disc, low, staff, rep};
 const ALLOWED = {Owner: KEYS, Manager: ['dash', 'add', 'inv', 'alerts', 'disc', 'low', 'rep'], Staff: ['dash', 'add', 'inv', 'alerts', 'low']};
 const TK = 'dash add inv alerts disc low staff rep out total safe soon urg lowt exp'.split(' ');
 const TXT = {
@@ -188,8 +188,8 @@ const V = {}, AFTER = {};
 V.dash = () => {
   const c = counts(), tile = (cls, n, label, v) => `<div class="tile ${cls}" onclick="go('${v}')"><b>${n}</b><span>${esc(label)}</span></div>`;
   const sorted = [...S.products].sort((a, b) => days(a) - days(b)).slice(0, 6), urgent = sorted.filter(p => status(p) !== 'green').slice(0, 5);
-  return `<div class="welcome"><h2>Hello, ${esc(S.user.name)} 👋</h2><p class="mut">Here is what needs attention today.</p></div>
-  ${c.expired ? `<div class="banner">⚠️ ${c.expired} expired product(s) must be removed from sale.<a onclick="go('alerts')">View</a></div>` : ''}
+  return `<div class="welcome"><h2>Hello, ${esc(S.user.name)} </h2><p class="mut">Here is what needs attention today.</p></div>
+  ${c.expired ? `<div class="banner"> ${c.expired} expired product(s) must be removed from sale.<a onclick="go('alerts')">View</a></div>` : ''}
   <div class="tiles">${tile('t-n', S.products.length, t('total'), 'inv')}${tile('t-g', c.green, t('safe'), 'alerts')}${tile('t-y', c.yellow, t('soon'), 'alerts')}${tile('t-r', c.red, t('urg'), 'alerts')}${tile('t-b', lowList().length, t('lowt'), 'low')}${tile('t-x', c.expired, t('exp'), 'alerts')}</div>
   <div class="split"><div class="card"><h3>Next to expire</h3>${sorted.map(p => `<div class="hb"><span>${esc(p.name.slice(0, 16))}</span><i style="width:${Math.max(3, Math.min(100, days(p) / 1.2))}%;background:${HEX[status(p)]}"></i><span class="mut">${left(p)}</span></div>`).join('') || '<p class="mut">No products yet.</p>'}</div>
   <div class="card"><h3>Recent alerts</h3>${urgent.map(p => `<div class="row"><div class="bar ${status(p)}"></div><div class="n"><b>${esc(p.name)}</b><small>${p.qty} in stock</small></div>${badge(p)}</div>`).join('') || '<p class="mut">All good - nothing urgent.</p>'}</div></div>`;
