@@ -236,23 +236,32 @@ function camError(e) {
   if (e.name === 'NotAllowedError') return 'Camera blocked. Click the camera/lock icon next to the web address, choose Allow, then try again.';
   if (e.name === 'NotFoundError') return 'No camera found on this device. Use "From photo" or type the barcode.';
   if (e.name === 'NotReadableError') return 'The camera is being used by another app. Close it and try again.';
-  return 'Scanner problem: ' + (e.message || e.name);
+  return 'Scanner problem (' + (e.name || 'error') + '): ' + (e.message || '');
 }
 function gotBarcode(code) { $('f_bc').value = code; lookupBc(); say('Barcode read: ' + code); }
+function makeReader() {
+  const F = ZXing.BarcodeFormat, hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  return new ZXing.BrowserMultiFormatReader(hints, 250);
+}
 async function scanBc() {
   if (!window.isSecureContext || !navigator.mediaDevices) return say('The camera only works on https:// or http://127.0.0.1. Use "From photo" or type the barcode.');
+  let reader;
   try {
     await loadZXing();
-    const reader = new ZXing.BrowserMultiFormatReader();
-    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline muted></video><p class="mut">Hold steady, 15-25 cm away, with good light.</p>', () => reader.reset());
-    await reader.decodeFromConstraints({video: {facingMode: 'environment'}}, 'cam', res => { if (res) { const code = res.getText(); closeM(); gotBarcode(code); } });
+    reader = makeReader();
+    openM('<h3>Point the camera at the barcode</h3><video id="cam" autoplay playsinline muted></video><p class="mut">Laptop webcam? Hold the barcode flat, about 25-40 cm away, bright light, no glare. If it will not focus, close this and use "From photo".</p>', () => reader.reset());
+    const done = res => { if (res) { const code = res.getText(); closeM(); gotBarcode(code); } };
+    try { await reader.decodeFromConstraints({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}}, 'cam', done); }
+    catch (e1) { if (e1.name === 'NotAllowedError') throw e1; await reader.decodeFromConstraints({video: true}, 'cam', done); }  // laptop: plain webcam
   } catch (e) { closeM(); say(camError(e)); }
 }
 async function scanPhoto(inp) {
   const f = inp.files[0]; inp.value = ''; if (!f) return;
   try {
     await loadZXing();
-    const url = URL.createObjectURL(f), res = await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url);
+    const url = URL.createObjectURL(f), res = await makeReader().decodeFromImageUrl(url);
     URL.revokeObjectURL(url); gotBarcode(res.getText());
   } catch (e) { say(e.name === 'NotFoundException' ? 'No barcode found in that photo. Get closer and keep it sharp.' : camError(e)); }
 }
